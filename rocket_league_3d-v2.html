@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Rocket League 3D — Fennec & Online Private Match</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #060913; color: #f8fafc; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    #canvas-wrap { position: fixed; inset: 0; z-index: 1; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    /* Top HUD */
+    #hud {
+      position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+      z-index: 10; display: flex; align-items: center; gap: 10px;
+      background: rgba(9, 14, 28, 0.78); border: 1px solid rgba(255,255,255,0.14);
+      backdrop-filter: blur(8px); padding: 8px 16px; border-radius: 999px;
+      font-weight: 700; font-size: 14px;
+    }
+    .score-blue { color: #38bdf8; font-size: 20px; }
+    .score-orange { color: #fb923c; font-size: 20px; }
+    .hud-sep { opacity: 0.5; }
+
+    /* Top-right quick buttons */
+    #top-actions {
+      position: fixed; top: 12px; right: 12px; z-index: 12;
+      display: flex; gap: 8px;
+    }
+    .chip-btn {
+      background: rgba(15, 23, 42, 0.85); color: #f8fafc;
+      border: 1px solid rgba(255,255,255,0.18); border-radius: 10px;
+      padding: 7px 11px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .chip-btn:hover { border-color: #38bdf8; }
+
+    /* Start / Garage / Online Overlays */
+    .overlay {
+      position: fixed; inset: 0; z-index: 20;
+      display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at center, rgba(15,23,42,0.72), rgba(3,6,15,0.94));
+      padding: 16px;
+    }
+    .hidden { display: none !important; }
+    .panel {
+      width: min(560px, 100%); max-height: 90vh; overflow-y: auto;
+      background: rgba(11, 17, 34, 0.96); border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 18px; padding: 22px; box-shadow: 0 24px 60px rgba(0,0,0,0.65);
+    }
+    .panel h1, .panel h2 { margin: 0 0 8px; font-size: 22px; }
+    .muted { color: #94a3b8; font-size: 13px; margin: 0 0 14px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 14px; }
+    button.btn {
+      width: 100%; padding: 11px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.15);
+      background: #1e293b; color: #f8fafc; font-weight: 700; font-size: 14px; cursor: pointer;
+    }
+    button.btn.primary { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: transparent; }
+    button.btn.orange { background: linear-gradient(135deg, #ea580c, #d97706); border-color: transparent; }
+    button.btn.active { outline: 2px solid #38bdf8; background: #0f3b5e; }
+    .row { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+    input, select {
+      flex: 1; min-width: 120px; padding: 10px 12px; border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.18); background: #0f172a; color: #f8fafc; font-size: 14px;
+    }
+    .card-box {
+      background: rgba(15, 23, 42, 0.85); border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 12px; padding: 12px; margin-bottom: 12px;
+    }
+    .list-item {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 7px 0; border-bottom: 1px solid rgba(255,255,255,0.08); font-size: 13px;
+    }
+    .list-item:last-child { border-bottom: none; }
+
+    /* Toast & Invite Banner */
+    #toast {
+      position: fixed; bottom: 130px; left: 50%; transform: translateX(-50%);
+      z-index: 40; background: rgba(15,23,42,0.94); border: 1px solid #38bdf8;
+      padding: 9px 16px; border-radius: 999px; font-size: 13px; font-weight: 700;
+    }
+    #invite-banner {
+      position: fixed; top: 62px; left: 50%; transform: translateX(-50%);
+      z-index: 35; width: min(440px, 92vw);
+      background: rgba(15, 23, 42, 0.96); border: 1px solid #fb923c;
+      border-radius: 14px; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+
+    /* Quick chat bar */
+    #quick-chat {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      z-index: 15; display: flex; gap: 6px; flex-wrap: wrap; justify-content: center;
+      max-width: 96vw;
+    }
+    .qc-btn {
+      background: rgba(15,23,42,0.82); color: #e2e8f0; border: 1px solid rgba(255,255,255,0.16);
+      border-radius: 8px; padding: 5px 9px; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+
+    /* Permanent LTR mobile touch controls */
+    #touch-controls {
+      position: fixed; inset: 0; z-index: 11; pointer-events: none; direction: ltr;
+    }
+    .touch-pad {
+      position: fixed; bottom: 68px; pointer-events: auto; display: flex; gap: 8px;
+    }
+    .touch-left { left: 14px; }
+    .touch-right { right: 14px; flex-direction: column; align-items: flex-end; }
+    .t-btn {
+      width: 56px; height: 56px; border-radius: 16px;
+      background: rgba(15, 23, 42, 0.72); border: 1px solid rgba(255,255,255,0.22);
+      color: #fff; font-weight: 800; font-size: 13px; cursor: pointer;
+    }
+    .t-btn.active { background: rgba(56, 189, 248, 0.45); border-color: #38bdf8; }
+  </style>
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+
+  <div id="hud">
+    <span class="score-blue" id="score-blue">0</span>
+    <span class="hud-sep">|</span>
+    <span id="timer">03:00</span>
+    <span class="hud-sep">|</span>
+    <span class="score-orange" id="score-orange">0</span>
+    <span class="hud-sep" id="mode-badge">FENNEC</span>
+  </div>
+
+  <div id="top-actions">
+    <button class="chip-btn" id="btn-open-menu">القائمة</button>
+    <button class="chip-btn" id="btn-open-garage">الكراج</button>
+    <button class="chip-btn" id="btn-open-diag">🩺 تشخيص</button>
+  </div>
+
+  <div id="invite-banner" class="hidden">
+    <div id="invite-text" style="font-size:13px;">دعوة جديدة</div>
+    <div style="display:flex;gap:6px;">
+      <button class="chip-btn" id="btn-accept-invite" style="background:#0284c7;">قبول</button>
+      <button class="chip-btn" id="btn-decline-invite">رفض</button>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden"></div>
+
+  <!-- Main Menu Overlay -->
+  <div id="menu-overlay" class="overlay">
+    <div class="panel">
+      <h1>Rocket League 3D</h1>
+      <p class="muted">السيارة الافتراضية: <b>فينيك (Fennec)</b> — حفظ محلي <code>rl3d_save_v1</code> وطور مباراة خاصة أونلاين.</p>
+      <div class="grid-2" style="margin-bottom:10px;">
+        <button class="btn primary" data-mode="1v1">مباراة 1v1</button>
+        <button class="btn primary" data-mode="2v2">مباراة 2v2</button>
+        <button class="btn" data-mode="free">تدريب حر</button>
+        <button class="btn" data-mode="aerial">تدريب جوي</button>
+      </div>
+      <div class="row">
+        <button class="btn orange" id="btn-open-online">🌐 مباراة خاصة (أونلاين)</button>
+        <button class="btn" id="btn-menu-garage">🚗 الكراج</button>
+      </div>
+      <div class="card-box">
+        <div class="list-item"><span>معرّف اللاعب (Player Tag)</span><strong id="my-player-tag">RL-GUEST</strong></div>
+        <div class="list-item"><span>السيارة الحالية</span><strong id="my-car-label">Fennec</strong></div>
+        <div class="list-item"><span>حالة الشبكة</span><strong id="net-status-label">محلي / جاهز</strong></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Garage Overlay -->
+  <div id="garage-overlay" class="overlay hidden">
+    <div class="panel">
+      <h2>الكراج (Garage)</h2>
+      <p class="muted">اختر السيارة واللون الأساسي (يُحفظ تلقائياً في <code>rl3d_save_v1</code>).</p>
+      <div class="grid-4" id="car-choices"></div>
+      <div class="row">
+        <label style="font-size:13px;align-self:center;">لون السيارة:</label>
+        <input type="color" id="car-color-input" value="#38bdf8" />
+        <label style="font-size:13px;align-self:center;">إضاءة سفلية:</label>
+        <input type="color" id="underglow-input" value="#0ea5e9" />
+      </div>
+      <div class="row">
+        <button class="btn primary" id="btn-save-garage">حفظ والعودة</button>
+        <button class="btn" id="btn-close-garage">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Online Private Match / Party / Friends Modal -->
+  <div id="online-overlay" class="overlay hidden">
+    <div class="panel">
+      <h2>🌐 مباراة خاصة (أونلاين)</h2>
+      <p class="muted">أنشئ غرفة أو انضم بكود، وأدِر المجموعة والأصدقاء والدعوات.</p>
+
+      <div class="card-box">
+        <div class="row">
+          <button class="btn primary" id="btn-create-room">إنشاء غرفة</button>
+          <input id="room-code-input" placeholder="كود الغرفة (مثال: RL4829)" />
+          <button class="btn" id="btn-join-room">انضمام</button>
+        </div>
+        <div class="row">
+          <button class="btn" id="btn-copy-room">نسخ الكود</button>
+          <select id="match-duration-select">
+            <option value="180">3 دقائق</option>
+            <option value="300" selected>5 دقائق</option>
+            <option value="0">غير محدود</option>
+          </select>
+          <button class="btn" id="btn-switch-team">تبديل الفريق: <span id="team-label">أزرق</span></button>
+        </div>
+        <div class="row">
+          <button class="btn orange" id="btn-start-online-match">بدء المباراة</button>
+          <button class="btn" id="btn-leave-room">مغادرة الغرفة</button>
+        </div>
+      </div>
+
+      <div class="card-box">
+        <strong>المجموعة (Party)</strong>
+        <div id="party-list" class="muted" style="margin-top:6px;">لا يوجد أعضاء إضافيون بعد.</div>
+        <div class="row" style="margin-top:8px;">
+          <button class="btn" id="btn-toggle-ready">جاهز / غير جاهز</button>
+        </div>
+      </div>
+
+      <div class="card-box">
+        <strong>الأصدقاء والدعوات (Friends & Invites)</strong>
+        <div class="row" style="margin-top:8px;">
+          <input id="friend-tag-input" placeholder="أدخل Player Tag (مثال: RL-1024)" />
+          <button class="btn primary" id="btn-add-friend">إضافة</button>
+        </div>
+        <div id="friends-list"></div>
+      </div>
+
+      <button class="btn" id="btn-close-online">إغلاق</button>
+    </div>
+  </div>
+
+  <!-- Diagnostics Overlay -->
+  <div id="diag-overlay" class="overlay hidden">
+    <div class="panel">
+      <h2>🩺 تشخيص النظام</h2>
+      <div id="diag-log" class="card-box" style="font-family:monospace;font-size:12px;white-space:pre-wrap;max-height:55vh;overflow-y:auto;"></div>
+      <button class="btn" id="btn-close-diag">إغلاق</button>
+    </div>
+  </div>
+
+  <!-- Quick Chat -->
+  <div id="quick-chat">
+    <button class="qc-btn" data-msg="تسديدة رائعة!">تسديدة رائعة!</button>
+    <button class="qc-btn" data-msg="تصدٍّ خرافي!">تصدٍّ خرافي!</button>
+    <button class="qc-btn" data-msg="الكرة لك!">الكرة لك!</button>
+    <button class="qc-btn" data-msg="شكرًا!">شكرًا!</button>
+    <button class="qc-btn" data-msg="آسف!">آسف!</button>
+  </div>
+
+  <!-- Permanent LTR Touch Controls -->
+  <div id="touch-controls">
+    <div class="touch-pad touch-left">
+      <button class="t-btn" data-key="KeyA">◀</button>
+      <button class="t-btn" data-key="KeyW">▲</button>
+      <button class="t-btn" data-key="KeyS">▼</button>
+      <button class="t-btn" data-key="KeyD">▶</button>
+    </div>
+    <div class="touch-pad touch-right">
+      <div style="display:flex;gap:8px;">
+        <button class="t-btn" data-key="ShiftLeft">BOOST</button>
+        <button class="t-btn" data-key="Space">JUMP</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    (function () {
+      const SAVE_KEY = 'rl3d_save_v1';
+      const CAR_LIST = [
+        { id: 'fennec', name: 'Fennec' },
+        { id: 'octane', name: 'Octane' },
+        { id: 'dominus', name: 'Dominus' },
+        { id: 'breakout', name: 'Breakout' }
+      ];
+
+      const diagLogs = [];
+      function logDiag(msg) {
+        const line = `[${new Date().toLocaleTimeString()}] ${msg}`;
+        diagLogs.push(line);
+        if (diagLogs.length > 120) diagLogs.shift();
+        const el = document.getElementById('diag-log');
+        if (el) el.textContent = diagLogs.join('\n');
+      }
+
+      window.addEventListener('error', (e) => logDiag('ERROR: ' + (e.message || e.error)));
+      window.addEventListener('unhandledrejection', (e) => logDiag('PROMISE: ' + (e.reason && e.reason.message || e.reason)));
+
+      function showToast(msg) {
+        const t = document.getElementById('toast');
+        t.textContent = msg;
+        t.classList.remove('hidden');
+        clearTimeout(showToast._tm);
+        showToast._tm = setTimeout(() => t.classList.add('hidden'), 2600);
+      }
+
+      function loadSave() {
+        try {
+          const raw = localStorage.getItem(SAVE_KEY);
+          if (raw) return JSON.parse(raw);
+        } catch (err) { logDiag('Save load error: ' + err.message); }
+        return {
+          carId: 'fennec',
+          color: '#38bdf8',
+          underglow: '#0ea5e9',
+          playerTag: 'RL-' + Math.floor(1000 + Math.random() * 9000),
+          friends: []
+        };
+      }
+
+      const state = {
+        save: loadSave(),
+        mode: '1v1',
+        team: 'blue',
+        ready: false,
+        roomCode: '',
+        isHost: false,
+        scoreBlue: 0,
+        scoreOrange: 0,
+        timerSec: 180,
+        keys: {},
+        carPos: new THREE.Vector3(0, 0.7, 26),
+        carVel: new THREE.Vector3(),
+        carYaw: 0,
+        ballPos: new THREE.Vector3(0, 2.2, 0),
+        ballVel: new THREE.Vector3(),
+        remoteCars: {}
+      };
+
+      function persistSave() {
+        try {
+          localStorage.setItem(SAVE_KEY, JSON.stringify(state.save));
+          showToast('تم الحفظ (rl3d_save_v1)');
+        } catch (err) { logDiag('Save write error: ' + err.message); }
+      }
+
+      // Three.js Scene
+      const container = document.getElementById('canvas-wrap');
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x060b18);
+      scene.fog = new THREE.FogExp2(0x060b18, 0.0085);
+
+      const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 400);
+      const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      container.appendChild(renderer.domElement);
+
+      // Lighting
+      scene.add(new THREE.HemisphereLight(0x93c5fd, 0x1e293b, 0.9));
+      const dirLight = new THREE.DirectionalLight(0xffffff, 1.35);
+      dirLight.position.set(28, 55, 22);
+      dirLight.castShadow = true;
+      dirLight.shadow.mapSize.set(1024, 1024);
+      scene.add(dirLight);
+
+      // Stadium Floor & Goals
+      const pitch = new THREE.Mesh(
+        new THREE.BoxGeometry(66, 1, 104),
+        new THREE.MeshStandardMaterial({ color: 0x14532d, roughness: 0.72, metalness: 0.08 })
+      );
+      pitch.position.y = -0.5;
+      pitch.receiveShadow = true;
+      scene.add(pitch);
+
+      const blueGoal = new THREE.Mesh(
+        new THREE.BoxGeometry(20, 9, 3),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0369a1, emissiveIntensity: 0.65, transparent: true, opacity: 0.55 })
+      );
+      blueGoal.position.set(0, 4.5, 53.5);
+      scene.add(blueGoal);
+
+      const orangeGoal = new THREE.Mesh(
+        new THREE.BoxGeometry(20, 9, 3),
+        new THREE.MeshStandardMaterial({ color: 0xea580c, emissive: 0xc2410c, emissiveIntensity: 0.65, transparent: true, opacity: 0.55 })
+      );
+      orangeGoal.position.set(0, 4.5, -53.5);
+      scene.add(orangeGoal);
+
+      // Ball
+      const ball = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(2.2, 2),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x38bdf8, emissiveIntensity: 0.35, roughness: 0.25, metalness: 0.2 })
+      );
+      ball.castShadow = true;
+      scene.add(ball);
+
+      // Car Builder (Fennec prioritized with layered boxy ExtrudeGeometry)
+      function buildCarModel(carId, bodyHex, underglowHex) {
+        const group = new THREE.Group();
+        const bodyMat = new THREE.MeshStandardMaterial({ color: bodyHex, roughness: 0.26, metalness: 0.55 });
+        const darkMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.55, metalness: 0.4 });
+        const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.08, metalness: 0.85 });
+        const glowMat = new THREE.MeshBasicMaterial({ color: underglowHex });
+
+        if (carId === 'fennec') {
+          const shape = new THREE.Shape();
+          shape.moveTo(-2.15, -0.42);
+          shape.lineTo(2.1, -0.42);
+          shape.lineTo(2.22, 0.22);
+          shape.lineTo(1.25, 0.38);
+          shape.lineTo(0.45, 1.05);
+          shape.lineTo(-1.35, 1.05);
+          shape.lineTo(-2.05, 0.48);
+          shape.closePath();
+
+          const extrude = new THREE.ExtrudeGeometry(shape, {
+            depth: 1.72,
+            bevelEnabled: true,
+            bevelThickness: 0.08,
+            bevelSize: 0.06,
+            bevelSegments: 2
+          });
+          extrude.translate(0, 0, -0.86);
+          const body = new THREE.Mesh(extrude, bodyMat);
+          body.rotation.y = -Math.PI / 2;
+          body.castShadow = true;
+          group.add(body);
+
+          const spoiler = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.16, 0.55), bodyMat);
+          spoiler.position.set(0, 1.24, 1.85);
+          group.add(spoiler);
+        } else {
+          const len = carId === 'dominus' ? 4.7 : carId === 'breakout' ? 4.8 : 4.2;
+          const h = carId === 'dominus' ? 0.82 : 1.05;
+          const body = new THREE.Mesh(new THREE.BoxGeometry(2.05, h, len), bodyMat);
+          body.position.y = 0.55;
+          body.castShadow = true;
+          group.add(body);
+
+          const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.62, len * 0.48), glassMat);
+          cabin.position.set(0, 0.55 + h * 0.65, 0.15);
+          group.add(cabin);
+        }
+
+        const glow = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.08, 3.3), glowMat);
+        glow.position.set(0, 0.06, 0);
+        group.add(glow);
+
+        const wheelGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.46, 16);
+        wheelGeo.rotateZ(Math.PI / 2);
+        const wheelOffsets = [[-1.12, 0.55, -1.35], [1.12, 0.55, -1.35], [-1.12, 0.55, 1.35], [1.12, 0.55, 1.35]];
+        wheelOffsets.forEach(([x, y, z]) => {
+          const w = new THREE.Mesh(wheelGeo, darkMat);
+          w.position.set(x, y, z);
+          w.castShadow = true;
+          group.add(w);
+        });
+
+        return group;
+      }
+
+      let playerCar = buildCarModel(state.save.carId, state.save.color, state.save.underglow);
+      scene.add(playerCar);
+
+      function rebuildPlayerCar() {
+        scene.remove(playerCar);
+        playerCar = buildCarModel(state.save.carId, state.save.color, state.save.underglow);
+        scene.add(playerCar);
+        document.getElementById('my-car-label').textContent = state.save.carId.toUpperCase();
+        document.getElementById('mode-badge').textContent = state.save.carId.toUpperCase();
+      }
+
+      function renderGarageUI() {
+        const wrap = document.getElementById('car-choices');
+        wrap.innerHTML = '';
+        CAR_LIST.forEach((c) => {
+          const btn = document.createElement('button');
+          btn.className = 'btn' + (state.save.carId === c.id ? ' active' : '');
+          btn.textContent = c.name;
+          btn.onclick = () => {
+            state.save.carId = c.id;
+            renderGarageUI();
+          };
+          wrap.appendChild(btn);
+        });
+        document.getElementById('car-color-input').value = state.save.color;
+        document.getElementById('underglow-input').value = state.save.underglow;
+      }
+
+      function renderFriendsUI() {
+        const list = document.getElementById('friends-list');
+        const friends = state.save.friends || [];
+        if (!friends.length) {
+          list.innerHTML = '<div class="muted">لا يوجد أصدقاء مضافون بعد.</div>';
+          return;
+        }
+        list.innerHTML = '';
+        friends.forEach((tag) => {
+          const row = document.createElement('div');
+          row.className = 'list-item';
+          row.innerHTML = `<span>${tag}</span><button class="chip-btn">دعوة</button>`;
+          row.querySelector('button').onclick = () => {
+            const code = state.roomCode || ('RL' + Math.floor(1000 + Math.random() * 9000));
+            state.roomCode = code;
+            document.getElementById('room-code-input').value = code;
+            window.dispatchEvent(new CustomEvent('rl-send-invite', { detail: { toTag: tag, roomCode: code } }));
+            showToast('تم إرسال الدعوة إلى ' + tag);
+          };
+          list.appendChild(row);
+        });
+      }
+
+      function renderPartyUI(members) {
+        const el = document.getElementById('party-list');
+        const list = members && members.length ? members : [{ tag: state.save.playerTag, team: state.team, ready: state.ready }];
+        el.innerHTML = list.map((m) =>
+          `<div class="list-item"><span>${m.tag} (${m.team === 'blue' ? 'أزرق' : 'برتقالي'})</span><strong>${m.ready ? 'جاهز' : 'غير جاهز'}</strong></div>`
+        ).join('');
+      }
+
+      document.getElementById('my-player-tag').textContent = state.save.playerTag;
+      document.getElementById('my-car-label').textContent = state.save.carId.toUpperCase();
+      renderGarageUI();
+      renderFriendsUI();
+      renderPartyUI();
+
+      const overlays = {
+        menu: document.getElementById('menu-overlay'),
+        garage: document.getElementById('garage-overlay'),
+        online: document.getElementById('online-overlay'),
+        diag: document.getElementById('diag-overlay')
+      };
+      function openOverlay(name) {
+        Object.values(overlays).forEach((o) => o.classList.add('hidden'));
+        if (overlays[name]) overlays[name].classList.remove('hidden');
+      }
+      function closeAllOverlays() {
+        Object.values(overlays).forEach((o) => o.classList.add('hidden'));
+      }
+
+      document.getElementById('btn-open-menu').onclick = () => openOverlay('menu');
+      document.getElementById('btn-open-garage').onclick = () => { renderGarageUI(); openOverlay('garage'); };
+      document.getElementById('btn-menu-garage').onclick = () => { renderGarageUI(); openOverlay('garage'); };
+      document.getElementById('btn-close-garage').onclick = closeAllOverlays;
+      document.getElementById('btn-open-diag').onclick = () => openOverlay('diag');
+      document.getElementById('btn-close-diag').onclick = closeAllOverlays;
+      document.getElementById('btn-open-online').onclick = () => { renderFriendsUI(); openOverlay('online'); };
+      document.getElementById('btn-close-online').onclick = closeAllOverlays;
+
+      document.getElementById('btn-save-garage').onclick = () => {
+        state.save.color = document.getElementById('car-color-input').value;
+        state.save.underglow = document.getElementById('underglow-input').value;
+        persistSave();
+        rebuildPlayerCar();
+        closeAllOverlays();
+      };
+
+      document.querySelectorAll('#menu-overlay [data-mode]').forEach((btn) => {
+        btn.onclick = () => {
+          state.mode = btn.dataset.mode;
+          state.scoreBlue = 0;
+          state.scoreOrange = 0;
+          state.timerSec = state.mode === 'free' || state.mode === 'aerial' ? 0 : 180;
+          resetPositions();
+          closeAllOverlays();
+          showToast('بدأ الطور: ' + state.mode);
+        };
+      });
+
+      document.getElementById('btn-start-online-match').onclick = () => {
+        const dur = Number(document.getElementById('match-duration-select').value || 300);
+        state.mode = 'private';
+        state.scoreBlue = 0;
+        state.scoreOrange = 0;
+        state.timerSec = dur;
+        resetPositions();
+        closeAllOverlays();
+        showToast('بدأت المباراة الخاصة');
+      };
+
+      document.getElementById('btn-leave-room').onclick = () => {
+        window.dispatchEvent(new CustomEvent('rl-leave-room'));
+        state.roomCode = '';
+        document.getElementById('room-code-input').value = '';
+        Object.keys(state.remoteCars).forEach((id) => {
+          scene.remove(state.remoteCars[id]);
+          delete state.remoteCars[id];
+        });
+        renderPartyUI();
+        showToast('تمت مغادرة الغرفة');
+      };
+
+      document.getElementById('btn-add-friend').onclick = () => {
+        const inp = document.getElementById('friend-tag-input');
+        const tag = inp.value.trim().toUpperCase();
+        if (!tag) return;
+        state.save.friends = state.save.friends || [];
+        if (!state.save.friends.includes(tag)) state.save.friends.push(tag);
+        inp.value = '';
+        persistSave();
+        renderFriendsUI();
+      };
+
+      document.getElementById('btn-switch-team').onclick = () => {
+        state.team = state.team === 'blue' ? 'orange' : 'blue';
+        document.getElementById('team-label').textContent = state.team === 'blue' ? 'أزرق' : 'برتقالي';
+        renderPartyUI();
+      };
+
+      document.getElementById('btn-toggle-ready').onclick = () => {
+        state.ready = !state.ready;
+        showToast(state.ready ? 'أنت جاهز' : 'تم إلغاء الجاهزية');
+        renderPartyUI();
+      };
+
+      document.getElementById('btn-copy-room').onclick = () => {
+        const code = document.getElementById('room-code-input').value.trim() || state.roomCode;
+        if (!code) return showToast('لا يوجد كود للنسخ');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(code).catch(() => {});
+        }
+        showToast('تم نسخ الكود: ' + code);
+      };
+
+      document.querySelectorAll('.qc-btn').forEach((btn) => {
+        btn.onclick = () => {
+          const msg = btn.dataset.msg;
+          showToast(`${state.save.playerTag}: ${msg}`);
+          window.dispatchEvent(new CustomEvent('rl-quick-chat', { detail: { msg } }));
+        };
+      });
+
+      window.addEventListener('keydown', (e) => { state.keys[e.code] = true; });
+      window.addEventListener('keyup', (e) => { state.keys[e.code] = false; });
+
+      document.querySelectorAll('.t-btn').forEach((btn) => {
+        const code = btn.dataset.key;
+        const down = (e) => { e.preventDefault(); state.keys[code] = true; btn.classList.add('active'); };
+        const up = (e) => { e.preventDefault(); state.keys[code] = false; btn.classList.remove('active'); };
+        btn.addEventListener('pointerdown', down);
+        btn.addEventListener('pointerup', up);
+        btn.addEventListener('pointercancel', up);
+        btn.addEventListener('pointerleave', up);
+      });
+
+      function resetPositions() {
+        state.carPos.set(0, 0.7, 26);
+        state.carVel.set(0, 0, 0);
+        state.carYaw = 0;
+        state.ballPos.set(0, 2.2, 0);
+        state.ballVel.set(0, 0, 0);
+      }
+
+      window.RL_ONLINE_BRIDGE = {
+        setStatus(txt) {
+          document.getElementById('net-status-label').textContent = txt;
+          logDiag('NET: ' + txt);
+        },
+        setRoomCode(code) {
+          state.roomCode = code;
+          document.getElementById('room-code-input').value = code;
+        },
+        setPartyMembers: renderPartyUI,
+        showInvite(invite, onAccept, onDecline) {
+          const banner = document.getElementById('invite-banner');
+          document.getElementById('invite-text').textContent = `دعوة من ${invite.fromTag} للغرفة ${invite.roomCode}`;
+          banner.classList.remove('hidden');
+          document.getElementById('btn-accept-invite').onclick = () => { banner.classList.add('hidden'); onAccept(); };
+          document.getElementById('btn-decline-invite').onclick = () => { banner.classList.add('hidden'); onDecline(); };
+        },
+        getLocalSnapshot() {
+          return {
+            tag: state.save.playerTag,
+            carId: state.save.carId,
+            color: state.save.color,
+            team: state.team,
+            ready: state.ready,
+            pos: [state.carPos.x, state.carPos.y, state.carPos.z],
+            yaw: state.carYaw
+          };
+        },
+        syncRemoteCar(id, data) {
+          if (!state.remoteCars[id]) {
+            const mesh = buildCarModel(data.carId || 'fennec', data.color || '#fb923c', '#f97316');
+            scene.add(mesh);
+            state.remoteCars[id] = mesh;
+          }
+          const m = state.remoteCars[id];
+          if (Array.isArray(data.pos)) m.position.set(data.pos[0], data.pos[1], data.pos[2]);
+          m.rotation.y = data.yaw || 0;
+        }
+      };
+
+      let lastTime = performance.now();
+      let timerAccum = 0;
+
+      function updateHUD() {
+        document.getElementById('score-blue').textContent = state.scoreBlue;
+        document.getElementById('score-orange').textContent = state.scoreOrange;
+        if (state.timerSec <= 0) {
+          document.getElementById('timer').textContent = 'FREE';
+        } else {
+          const m = Math.floor(state.timerSec / 60);
+          const s = Math.floor(state.timerSec % 60);
+          document.getElementById('timer').textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        }
+      }
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+
+        const k = state.keys;
+        const steer = (k.KeyA || k.ArrowLeft ? 1 : 0) - (k.KeyD || k.ArrowRight ? 1 : 0);
+        const throttle = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
+        const boosting = !!(k.ShiftLeft || k.ShiftRight);
+
+        if (steer !== 0) state.carYaw += steer * 2.4 * dt;
+
+        const fwd = new THREE.Vector3(-Math.sin(state.carYaw), 0, -Math.cos(state.carYaw));
+        const accel = boosting ? 95 : 44;
+        const maxSpd = boosting ? 120 : 48;
+
+        state.carVel.addScaledVector(fwd, throttle * accel * dt);
+        state.carVel.multiplyScalar(Math.pow(0.28, dt));
+        if (state.carVel.length() > maxSpd) state.carVel.setLength(maxSpd);
+
+        state.carPos.addScaledVector(state.carVel, dt);
+        state.carPos.x = Math.max(-30, Math.min(30, state.carPos.x));
+        state.carPos.z = Math.max(-50, Math.min(50, state.carPos.z));
+
+        if (k.Space && state.carPos.y <= 0.72) state.carVel.y = 14;
+        state.carVel.y -= 28 * dt;
+        state.carPos.y += state.carVel.y * dt;
+        if (state.carPos.y < 0.7) { state.carPos.y = 0.7; state.carVel.y = 0; }
+
+        playerCar.position.copy(state.carPos);
+        playerCar.rotation.y = state.carYaw;
+
+        state.ballVel.y -= 22 * dt;
+        state.ballPos.addScaledVector(state.ballVel, dt);
+        state.ballVel.multiplyScalar(Math.pow(0.82, dt));
+        if (state.ballPos.y < 2.2) { state.ballPos.y = 2.2; state.ballVel.y = Math.abs(state.ballVel.y) * 0.72; }
+        if (Math.abs(state.ballPos.x) > 30.8) { state.ballPos.x = Math.sign(state.ballPos.x) * 30.8; state.ballVel.x *= -0.78; }
+        if (Math.abs(state.ballPos.x) >= 10 && Math.abs(state.ballPos.z) > 49.8) {
+          state.ballPos.z = Math.sign(state.ballPos.z) * 49.8;
+          state.ballVel.z *= -0.78;
+        }
+
+        const dist = state.carPos.distanceTo(state.ballPos);
+        if (dist < 4.1) {
+          const push = state.ballPos.clone().sub(state.carPos).normalize();
+          state.ballVel.copy(push).multiplyScalar(Math.max(24, state.carVel.length() * 1.25));
+          state.ballVel.y = Math.max(8, state.ballVel.y);
+        }
+
+        if (state.ballPos.z < -51 && Math.abs(state.ballPos.x) < 10) {
+          state.scoreBlue += 1;
+          showToast('هدف للفريق الأزرق!');
+          resetPositions();
+        } else if (state.ballPos.z > 51 && Math.abs(state.ballPos.x) < 10) {
+          state.scoreOrange += 1;
+          showToast('هدف للفريق البرتقالي!');
+          resetPositions();
+        }
+
+        ball.position.copy(state.ballPos);
+        ball.rotation.x += state.ballVel.z * dt * 0.15;
+        ball.rotation.z -= state.ballVel.x * dt * 0.15;
+
+        if (state.timerSec > 0) {
+          timerAccum += dt;
+          if (timerAccum >= 1) {
+            timerAccum -= 1;
+            state.timerSec = Math.max(0, state.timerSec - 1);
+          }
+        }
+        updateHUD();
+
+        const camOffset = new THREE.Vector3(0, 7.5, 16).applyAxisAngle(new THREE.Vector3(0, 1, 0), state.carYaw);
+        const desiredCam = state.carPos.clone().add(camOffset);
+        camera.position.lerp(desiredCam, Math.min(1, dt * 8));
+        camera.lookAt(state.carPos.x, state.carPos.y + 1.4, state.carPos.z - 8);
+
+        renderer.render(scene, camera);
+      }
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      logDiag('Initialized Rocket League 3D with Fennec default.');
+      requestAnimationFrame(animate);
+    })();
+  </script>
+
+  <!-- Optional Firebase Private Match Bridge (guarded safely) -->
+  <script type="module">
+    const firebaseConfig = {
+      // ضع إعدادات مشروع Firebase الخاص بك هنا لتفعيل المزامنة السحابية الفعلية
+    };
+
+    const bridge = window.RL_ONLINE_BRIDGE;
+    if (!bridge) return;
+
+    try {
+      if (!firebaseConfig || !firebaseConfig.apiKey) {
+        bridge.setStatus('محلي (أضف firebaseConfig للأونلاين)');
+        return;
+      }
+      const { initializeApp } = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js');
+      const { getAuth, signInAnonymously } = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js');
+      const { getFirestore, doc, setDoc, updateDoc, onSnapshot, collection, addDoc, query, where } = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js');
+
+      const app = initializeApp(firebaseConfig);
+      const auth = getAuth(app);
+      const db = getFirestore(app);
+      const cred = await signInAnonymously(auth);
+      const uid = cred.user.uid;
+      bridge.setStatus('متصل بـ Firebase');
+
+      let activeRoom = '';
+      let unsubRoom = null;
+
+      async function joinOrCreateRoom(code, isHost) {
+        activeRoom = code;
+        bridge.setRoomCode(code);
+        const ref = doc(db, 'rooms', code);
+        if (isHost) {
+          await setDoc(ref, { hostId: uid, memberIds: [uid], createdAt: Date.now() }, { merge: true });
+        }
+        if (unsubRoom) unsubRoom();
+        unsubRoom = onSnapshot(collection(db, 'rooms', code, 'participants'), (snap) => {
+          const members = [];
+          snap.forEach((d) => {
+            const data = d.data();
+            members.push(data);
+            if (d.id !== uid) bridge.syncRemoteCar(d.id, data);
+          });
+          bridge.setPartyMembers(members);
+        });
+
+        setInterval(async () => {
+          if (!activeRoom) return;
+          try {
+            const snap = bridge.getLocalSnapshot();
+            await setDoc(doc(db, 'rooms', activeRoom, 'participants', uid), { ...snap, uid, updatedAt: Date.now() }, { merge: true });
+          } catch (_) {}
+        }, 120);
+      }
+
+      window.addEventListener('rl-leave-room', () => {
+        activeRoom = '';
+        if (unsubRoom) { unsubRoom(); unsubRoom = null; }
+      });
+
+      document.getElementById('btn-create-room').addEventListener('click', () => {
+        const code = 'RL' + Math.floor(1000 + Math.random() * 9000);
+        joinOrCreateRoom(code, true);
+      });
+      document.getElementById('btn-join-room').addEventListener('click', () => {
+        const code = (document.getElementById('room-code-input').value || '').trim().toUpperCase();
+        if (code) joinOrCreateRoom(code, false);
+      });
+
+      window.addEventListener('rl-send-invite', async (e) => {
+        try {
+          await addDoc(collection(db, 'invites'), {
+            fromUid: uid,
+            fromTag: bridge.getLocalSnapshot().tag,
+            toTag: e.detail.toTag,
+            roomCode: e.detail.roomCode,
+            status: 'pending',
+            createdAt: Date.now()
+          });
+        } catch (_) {}
+      });
+
+      const myTag = bridge.getLocalSnapshot().tag;
+      onSnapshot(query(collection(db, 'invites'), where('toTag', '==', myTag), where('status', '==', 'pending')), (snap) => {
+        snap.forEach((d) => {
+          const inv = d.data();
+          bridge.showInvite(
+            inv,
+            async () => {
+              try { await updateDoc(doc(db, 'invites', d.id), { status: 'accepted' }); } catch (_) {}
+              joinOrCreateRoom(inv.roomCode, false);
+            },
+            async () => {
+              try { await updateDoc(doc(db, 'invites', d.id), { status: 'declined' }); } catch (_) {}
+            }
+          );
+        });
+      });
+    } catch (err) {
+      bridge.setStatus('وضع محلي (تعذر اتصال Firebase)');
+    }
+  </script>
+</body>
+</html>
